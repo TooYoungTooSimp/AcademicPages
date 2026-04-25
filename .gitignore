@@ -55,3 +55,8 @@ CodeCoverage/
 *.VisualState.xml
 TestResult.xml
 nunit-*.xml
+
+refs/
+opencode*
+.opencode
+appsettings.Production.json

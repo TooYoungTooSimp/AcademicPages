@@ -1,0 +1,168 @@
+@page "/{category?}/{slug?}"
+@inject IContentService ContentService
+@inject NavigationManager NavManager
+
+<PageTitle>@_title</PageTitle>
+
+<div class="content-container">
+    @if (_content == null)
+    {
+        <div class="loading-container">
+            <p>Loading content...</p>
+        </div>
+    }
+    else
+    {
+        @if (_content.Metadata.ContainsKey("date"))
+        {
+            <div class="meta-info">
+                <span>@_content.Metadata["date"]</span>
+            </div>
+        }
+
+        <div class="markdown-body">
+            @((MarkupString)_content.HtmlContent)
+        </div>
+    }
+</div>
+
+@code {
+    private PageContent? _content;
+    private string _title
+    {
+        get
+        {
+            var uri = new Uri(NavManager.Uri);
+            var host = uri.Authority;
+            return $"{_content?.Title ?? "Academic Pages"} | {host}";
+        }
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        string? effectiveSlug = slug;
+
+        if (string.IsNullOrEmpty(category))
+        {
+            try
+            {
+                _content = ContentService.GetPageContent(null, "index");
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"Error loading home: {ex.Message}");
+                _content = new PageContent("Not Found", "<p>The requested page could not be found.</p>", new());
+            }
+            return;
+        }
+
+        // Skip reserved paths starting with _ (served as static files)
+        if (category.StartsWith("_"))
+        {
+            _content = new PageContent("Not Found", "<p>The requested page could not be found.</p>", new());
+            return;
+        }
+
+        var validCategories = ContentService.GetCategories();
+        if (!validCategories.Any(c => string.Equals(c, category, StringComparison.OrdinalIgnoreCase)))
+        {
+            _content = new PageContent("Not Found", "<p>The requested page could not be found.</p>", new());
+            return;
+        }
+
+        try
+        {
+            if (string.IsNullOrEmpty(effectiveSlug))
+            {
+                _content = ContentService.GetPageContent(category, "index");
+            }
+            else
+            {
+                _content = ContentService.GetPageContent(category, effectiveSlug);
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error loading page: {ex.Message}");
+            _content = new PageContent("Not Found", "<p>The requested page could not be found.</p>", new());
+        }
+    }
+
+    [Parameter]
+    public string? category { get; set; }
+
+    [Parameter]
+    public string? slug { get; set; }
+}
+
+<style>
+    .content-container {
+        max-width: 800px;
+        margin: 0 auto;
+        padding: 2rem;
+    }
+
+    .meta-info {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        color: var(--neutral-foreground-hint);
+        font-size: 0.9rem;
+    }
+    .markdown-body {
+        line-height: 1.8;
+        font-size: 1.05rem;
+        color: var(--neutral-foreground-rest);
+    }
+    .markdown-body h1 {
+        font-size: 1.75rem;
+        margin-top: 2rem;
+        margin-bottom: 1rem;
+        color: var(--neutral-foreground-rest);
+    }
+    .markdown-body h2 {
+        font-size: 1.5rem;
+        margin-top: 1.5rem;
+        margin-bottom: 0.75rem;
+        color: var(--neutral-foreground-rest);
+    }
+    .markdown-body h3 {
+        font-size: 1.25rem;
+        margin-top: 1.25rem;
+        margin-bottom: 0.5rem;
+        color: var(--neutral-foreground-rest);
+    }
+    .markdown-body img {
+        max-width: 100%;
+        height: auto;
+        border-radius: 8px;
+        box-shadow: var(--shadow-depth-2);
+        margin: 1.5rem 0;
+    }
+    .markdown-body p {
+        margin-bottom: 1.5rem;
+    }
+    .markdown-body a {
+        color: var(--accent-fill-rest);
+        text-decoration: none;
+    }
+    .markdown-body a:hover {
+        text-decoration: underline;
+    }
+    .markdown-body ul {
+        list-style-type: disc;
+        padding-left: 1.5rem;
+        margin: 1rem 0;
+    }
+    .markdown-body li {
+        margin-bottom: 0.5rem;
+    }
+    .loading-container {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        height: 50vh;
+        gap: 1rem;
+    }
+</style>

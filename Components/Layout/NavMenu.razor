@@ -1,0 +1,120 @@
+@inject IContentService ContentService
+@inject NavigationManager NavManager
+
+@code {
+    [Parameter]
+    public Orientation Orientation { get; set; } = Orientation.Horizontal;
+
+    private bool IsVertical => Orientation == Orientation.Vertical;
+
+    private string NavClass => "tab-nav " + (IsVertical ? "vertical" : "horizontal");
+    private string TabClass(bool active) => active ? "tab active" : "tab";
+
+    private string CurrentPath => NavManager.Uri.Substring(NavManager.BaseUri.Length).Trim('/');
+    private bool IsHomeActive => string.IsNullOrEmpty(CurrentPath);
+    private bool IsActive(string segment) => CurrentPath == segment || CurrentPath.StartsWith($"{segment}/");
+    private string TitleCase(string s) => char.ToUpper(s[0]) + s.Substring(1);
+}
+
+<nav class="@NavClass">
+    <a href="/" class="@TabClass(IsHomeActive)">Home</a>
+    <FluentDivider Orientation="@(IsVertical ? Orientation.Horizontal : Orientation.Vertical)" />
+    @foreach (var category in ContentService.GetCategories())
+    {
+        <a href="@category" class="@TabClass(IsActive(category))">@TitleCase(category)</a>
+    }
+</nav>
+
+<style>
+    /* === Horizontal (default, header) === */
+    .tab-nav.horizontal {
+        padding: 0 2rem;
+        display: flex;
+        height: 64px;
+        align-items: center;
+        gap: 0.25rem;
+        box-shadow: var(--shadow-depth-1);
+        position: sticky;
+        top: 0;
+        z-index: 100;
+        background: var(--neutral-layer-1);
+    }
+
+    .tab-nav.horizontal fluent-divider {
+        height: 24px;
+        margin: 0 0.25rem;
+    }
+
+    .tab-nav.horizontal .tab {
+        padding: 0.5rem 1rem;
+        border-radius: 6px 6px 0 0;
+    }
+
+    /* === Vertical (sidebar nav card) === */
+    .tab-nav.vertical {
+        display: flex;
+        flex-direction: column;
+        height: auto;
+        align-items: stretch;
+        padding: 0.5rem 0;
+        gap: 0.125rem;
+    }
+
+    .tab-nav.vertical .tab {
+        text-align: left;
+        border-radius: 6px;
+        padding: 0.5rem 0.75rem;
+    }
+
+    .tab-nav.vertical .tab:first-child {
+        margin-bottom: 0.25rem;
+    }
+
+    /* === Shared tab styles === */
+    .tab-nav .tab {
+        font-weight: 500;
+        font-size: 1rem;
+        color: var(--neutral-foreground-rest);
+        text-decoration: none;
+        position: relative;
+        transition: color 0.15s, background-color 0.15s;
+    }
+
+    .tab-nav .tab:hover {
+        color: var(--neutral-foreground-hover);
+        background: var(--neutral-fill-stealth-hover);
+        text-decoration: none !important;
+    }
+
+    .tab-nav .tab.active {
+        font-weight: 700;
+        color: var(--accent-fill-rest);
+    }
+
+    /* Active indicator: bottom bar for horizontal, left bar for vertical */
+    .tab-nav.horizontal .tab.active::after {
+        content: '';
+        position: absolute;
+        bottom: 0;
+        left: 0;
+        right: 0;
+        height: 3px;
+        background: var(--accent-fill-rest);
+        border-radius: 3px 3px 0 0;
+    }
+
+    .tab-nav.vertical .tab.active::after {
+        display: none;
+    }
+
+    .tab-nav.vertical .tab.active::before {
+        content: '';
+        position: absolute;
+        left: 0;
+        top: 15%;
+        bottom: 15%;
+        width: 3px;
+        background: var(--accent-fill-rest);
+        border-radius: 0 3px 3px 0;
+    }
+</style>

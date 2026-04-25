@@ -1,0 +1,506 @@
+@inherits LayoutComponentBase
+@inject IContentService ContentService
+@inject NavigationManager NavManager
+
+<input type="checkbox" title="Menu expand/collapse toggle" id="sidebar-toggle" class="sidebar-toggle" />
+
+<label for="sidebar-toggle" class="sidebar-overlay"></label>
+
+<label for="sidebar-toggle" class="sidebar-hamburger">
+    <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
+        <rect y="3" width="20" height="1.5" fill="var(--neutral-foreground-rest)" />
+        <rect y="9.25" width="20" height="1.5" fill="var(--neutral-foreground-rest)" />
+        <rect y="15.5" width="20" height="1.5" fill="var(--neutral-foreground-rest)" />
+    </svg>
+</label>
+
+<div class="main-layout">
+    <!-- Left Sidebar: Profile + Social Links -->
+    <aside class="left-sidebar">
+        <FluentStack Orientation="Orientation.Vertical" Style="gap: 1.5rem;">
+            <!-- Profile Section -->
+            <FluentCard MinimalStyle="true" class="profile-card">
+                <FluentStack Orientation="Orientation.Vertical" Style="gap: 1rem; align-items: center; text-align: center;">
+                    <div class="profile-avatar">
+                        <img src="@ContentService.GetSiteMetadata().Avatar" alt="Profile picture" />
+                    </div>
+                    
+                    <div class="profile-info">
+                        <h2 class="profile-name">@ContentService.GetSiteMetadata().Name</h2>
+                        <p class="profile-bio">@ContentService.GetSiteMetadata().Bio</p>
+                        <p class="profile-location">📍 @ContentService.GetSiteMetadata().Location</p>
+                    </div>
+                </FluentStack>
+            </FluentCard>
+            
+            <!-- Navigation (mobile only) -->
+            <FluentCard MinimalStyle="true" class="nav-card mobile-nav">
+                <NavMenu Orientation="Orientation.Vertical" />
+            </FluentCard>
+
+            <!-- Social Links -->
+            <FluentCard MinimalStyle="true" class="social-card">
+                <FluentStack Orientation="Orientation.Vertical" Style="gap: 0.75rem; align-items: center;">
+                    <h4 class="social-title">Connect</h4>
+                    @foreach (var social in ContentService.GetSiteMetadata().Socials)
+                    {
+                        <div class="social-link-row">
+                            <a href="@social.Url" target="_blank" class="social-link">
+                                <span class="social-link-content">
+                                    <span class="social-icon">@GetSocialIcon(social.Icon)</span>
+                                    <span class="social-text">@social.Platform</span>
+                                </span>
+                            </a>
+                        </div>
+                    }
+                </FluentStack>
+            </FluentCard>
+        </FluentStack>
+    </aside>
+    
+    <!-- Right Section: Tab Navigation + Content -->
+    <div class="right-section">
+        <!-- Tab Navigation -->
+        <header>
+            <NavMenu />
+        </header>
+        
+        <!-- Main Content Area -->
+        <main class="content">
+            <div class="page-wrapper">
+                @Body
+            </div>
+        </main>
+    </div>
+</div>
+
+<div id="blazor-error-ui" data-nosnippet>
+    An unhandled error has occurred.
+    <a href="." class="reload">Reload</a>
+    <span class="dismiss">✕</span>
+</div>
+
+@code {
+    private string GetSocialIcon(string platform)
+    {
+        return platform.ToLower() switch
+        {
+            "google scholar" => "🔬",
+            "researchgate" => "📚",
+            "github" => "🐙",
+            "linkedin" => "💼",
+            "orcid" => "🆔",
+            _ => "🔗"
+        };
+    }
+}
+
+<style>
+    * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+    }
+
+    body {
+        font-family: var(--body-font);
+    }
+
+    .main-layout {
+        display: flex;
+        min-height: 100vh;
+        background: var(--neutral-layer-1);
+    }
+
+    .left-sidebar {
+        width: 280px;
+        background: var(--neutral-layer-1);
+        border-right: 1px solid var(--neutral-stroke-divider-rest);
+        padding: 2rem 1.5rem;
+        position: fixed;
+        height: 100vh;
+        overflow-y: auto;
+    }
+
+    .profile-card, .social-card {
+        border: none;
+        background: transparent;
+        box-shadow: none;
+    }
+
+    .profile-card {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+    }
+
+    .profile-avatar {
+        flex: 1;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 0;
+    }
+
+    .profile-avatar img {
+        width: 140px;
+        height: 140px;
+        border-radius: 50%;
+        object-fit: cover;
+        border: 4px solid var(--accent-fill-rest);
+        padding: 4px;
+        background: var(--neutral-background-base);
+    }
+
+    .profile-name {
+        font-size: 1.4rem;
+        font-weight: 700;
+        color: var(--neutral-foreground-rest);
+        margin-bottom: 0.5rem;
+    }
+
+    .profile-bio {
+        font-size: 0.95rem;
+        color: var(--neutral-foreground-hint);
+        margin-bottom: 0.5rem;
+        line-height: 1.5;
+    }
+
+    .profile-location {
+        font-size: 0.85rem;
+        color: var(--neutral-foreground-hint);
+        margin-bottom: 1.5rem;
+    }
+
+    .social-title {
+        text-align: center;
+        font-size: 0.75rem;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+        color: var(--neutral-foreground-hint);
+        margin-bottom: 0.75rem;
+        font-weight: 600;
+    }
+
+    .social-link-row {
+        width: 100%;
+    }
+
+    .social-link {
+        display: flex;
+        align-items: center;
+        gap: 0.625rem;
+        width: 100%;
+        padding: 0.5rem 0.75rem;
+        color: var(--accent-fill-rest);
+        text-decoration: none;
+        border-radius: 4px;
+        transition: background-color 0.15s;
+    }
+
+    .social-link:hover {
+        background: var(--neutral-fill-stealth-hover);
+        text-decoration: none !important;
+    }
+
+    .social-link-content {
+        display: flex;
+        align-items: center;
+        gap: 0.625rem;
+        width: 100%;
+        justify-content: flex-start;
+    }
+
+    .social-link fluent-stack::part(content) {
+        justify-content: flex-start !important;
+    }
+
+    .social-text {
+        font-size: 0.9rem;
+        font-weight: 500;
+    }
+
+    .right-section {
+        flex: 1;
+        margin-left: 280px;
+        display: flex;
+        flex-direction: column;
+        background: var(--neutral-layer-1);
+    }
+
+    .content {
+        flex: 1;
+        overflow-y: auto;
+    }
+
+    .page-wrapper {
+        max-width: 800px;
+        margin: 0 auto;
+        padding: 2.5rem 3rem;
+    }
+
+    h1, h2, h3, h4, h5, h6 {
+        color: var(--neutral-foreground-rest);
+        margin-top: 1.5rem;
+        margin-bottom: 1rem;
+        font-weight: 700;
+        line-height: 1.3;
+    }
+
+    h1 {
+        font-size: 2.25rem;
+        border-bottom: 3px solid var(--accent-fill-rest);
+        padding-bottom: 0.5rem;
+    }
+
+    h2 {
+        font-size: 1.75rem;
+        border-bottom: 2px solid var(--neutral-stroke-divider-rest);
+        padding-bottom: 0.5rem;
+    }
+
+    h3 {
+        font-size: 1.35rem;
+    }
+
+    p {
+        margin-bottom: 1.5rem;
+        line-height: 1.8;
+        color: var(--neutral-foreground-rest);
+        font-size: 1.05rem;
+    }
+
+    a {
+        color: var(--accent-fill-rest);
+        text-decoration: none;
+        transition: color 0.2s;
+    }
+
+    a:hover {
+        color: var(--accent-fill-hover);
+        text-decoration: underline;
+    }
+
+    .markdown-body img {
+        max-width: 100%;
+        height: auto;
+        border-radius: 8px;
+        box-shadow: var(--shadow-depth-2);
+        margin: 1.5rem 0;
+    }
+
+    .markdown-body blockquote {
+        border-left: 4px solid var(--accent-fill-rest);
+        padding: 1rem 1.5rem;
+        margin: 1.5rem 0;
+        background: var(--neutral-layer-3);
+        color: var(--neutral-foreground-rest);
+        border-radius: 4px;
+    }
+
+    .markdown-body code {
+        background: var(--neutral-fill-rest);
+        padding: 0.2rem 0.4rem;
+        border-radius: 3px;
+        font-family: 'Courier New', monospace;
+        font-size: 0.9em;
+    }
+
+    .markdown-body pre {
+        background: var(--neutral-layer-5);
+        color: var(--neutral-foreground-rest);
+        padding: 1.5rem;
+        border-radius: 8px;
+        overflow-x: auto;
+        margin: 1.5rem 0;
+    }
+
+    .markdown-body pre code {
+        background: transparent;
+        padding: 0;
+        color: inherit;
+    }
+
+    .markdown-body ul, .markdown-body ol {
+        margin: 1rem 0;
+        padding-left: 2rem;
+    }
+
+    .markdown-body li {
+        margin-bottom: 0.5rem;
+        line-height: 1.6;
+    }
+
+    .markdown-body table {
+        width: 100%;
+        border-collapse: collapse;
+        margin: 1.5rem 0;
+    }
+
+    .markdown-body th, .markdown-body td {
+        border: 1px solid var(--neutral-stroke-divider-rest);
+        padding: 0.75rem;
+        text-align: left;
+    }
+
+    .markdown-body th {
+        background: var(--accent-fill-rest);
+        color: var(--neutral-background-base);
+        font-weight: 600;
+    }
+
+    .markdown-body tr:nth-child(even) {
+        background: var(--neutral-layer-3);
+    }
+
+    .loading-container {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        height: 50vh;
+        gap: 1rem;
+    }
+
+    #blazor-error-ui {
+        background: var(--neutral-layer-3);
+        bottom: 0;
+        box-shadow: var(--shadow-depth-2);
+        display: none;
+        left: 0;
+        padding: 0.6rem 1.25rem;
+        position: fixed;
+        width: 100%;
+        z-index: 1000;
+    }
+
+    #blazor-error-ui .reload {
+        color: var(--accent-fill-rest);
+        text-decoration: underline;
+    }
+
+    #blazor-error-ui .dismiss {
+        cursor: pointer;
+        position: absolute;
+        right: 0.75rem;
+        top: 0.5rem;
+    }
+
+    /* Sidebar toggle — hidden by default */
+    .sidebar-toggle {
+        display: none;
+        position: absolute;
+        opacity: 0;
+        pointer-events: none;
+    }
+
+    .sidebar-hamburger {
+        display: none;
+    }
+
+    .sidebar-overlay {
+        display: none;
+    }
+
+    /* Navigation card — hidden on desktop */
+    .nav-card {
+        display: none;
+    }
+
+    /* Mobile responsive (≤768px) */
+    @@media (max-width: 768px) {
+        .sidebar-toggle {
+            appearance: none;
+        }
+
+        .sidebar-toggle:not(:checked) ~ .main-layout .left-sidebar {
+            transform: translateX(-100%);
+        }
+
+        .sidebar-toggle:checked ~ .main-layout .left-sidebar {
+            transform: translateX(0);
+        }
+
+        .sidebar-hamburger {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            position: fixed;
+            top: 12px;
+            left: 12px;
+            width: 40px;
+            height: 40px;
+            z-index: 250;
+            cursor: pointer;
+            border-radius: 4px;
+            background: var(--neutral-layer-1);
+            border: 1px solid var(--neutral-stroke-divider-rest);
+            transition: background-color 0.15s;
+        }
+
+        .sidebar-hamburger:hover {
+            background: var(--neutral-fill-stealth-hover);
+        }
+
+        .sidebar-overlay {
+            display: block;
+            position: fixed;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.4);
+            z-index: 150;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.3s ease;
+        }
+
+        .sidebar-toggle:checked ~ .sidebar-overlay {
+            opacity: 1;
+            pointer-events: auto;
+        }
+
+        .left-sidebar {
+            transform: translateX(-100%);
+            transition: transform 0.3s ease;
+            z-index: 200;
+            position: fixed;
+            left: 0;
+            top: 0;
+            width: 280px;
+            height: 100vh;
+            overflow-y: auto;
+            background: var(--neutral-layer-1);
+            border-right: 1px solid var(--neutral-stroke-divider-rest);
+            padding: 2rem 1.5rem;
+        }
+
+        .right-section header {
+            display: none;
+        }
+
+        .right-section {
+            margin-left: 0;
+        }
+
+        .page-wrapper {
+            padding: 1.5rem 1rem;
+        }
+
+        /* Nav card — visible in sidebar on mobile */
+        .nav-card {
+            display: block;
+        }
+
+        h1 {
+            font-size: 1.75rem;
+        }
+
+        h2 {
+            font-size: 1.35rem;
+        }
+
+        .profile-avatar img {
+            width: 110px;
+            height: 110px;
+        }
+    }
+</style>

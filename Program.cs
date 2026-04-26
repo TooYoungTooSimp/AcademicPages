@@ -10,6 +10,7 @@ builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 
 builder.Services.AddFluentUIComponents();
+builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<IContentService, FileSystemContentService>();
 
 var app = builder.Build();

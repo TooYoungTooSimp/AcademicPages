@@ -172,11 +172,11 @@ internal sealed class FileSystemContentService : IContentService, IDisposable
                 InvalidatePath(_assetsRoot);
             }
 
-            if (oldExt is ".md")
+            if (oldExt is ".md" || e.OldName.IEq("metadata.json"))
             {
                 InvalidatePath(e.OldFullPath);
             }
-            if (newExt is ".md")
+            if (newExt is ".md" || e.Name.IEq("metadata.json"))
             {
                 InvalidatePath(e.FullPath);
             }

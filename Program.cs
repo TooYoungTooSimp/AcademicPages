@@ -34,25 +34,4 @@ app.MapStaticAssets();
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
 
-app.MapPost($"/reload_{app.Configuration["ContentSettings:ReloadToken"]}", (IContentService contentService, ILogger logger) =>
-{
-    try
-    {
-        contentService.Reload();
-        var categories = contentService.GetCategories();
-        return Results.Ok(new
-        {
-            status = "ok",
-            message = "Content reloaded successfully",
-            categories,
-            count = categories.Count
-        });
-    }
-    catch (Exception ex)
-    {
-        logger.LogError(ex, "Failed to reload content");
-        return Results.Problem(statusCode: 500, title: "Failed to reload content", detail: ex.Message);
-    }
-});
-
 app.Run();

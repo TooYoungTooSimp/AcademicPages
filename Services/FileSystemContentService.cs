@@ -1,193 +1,390 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using Markdig;
+using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Primitives;
+using YamlDotNet.Core;
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
 
 namespace AcademicPages.Services;
 
-public interface IContentService
+internal interface IContentService
 {
     SiteMetadata GetSiteMetadata();
-    List<string> GetCategories();
+    IReadOnlyList<string> GetCategories();
     PageContent GetPageContent(string? category, string slug);
-    void Reload();
 }
 
-public record SiteMetadata(
+internal record SiteMetadata(
     string Name,
     string Description,
     string Bio,
     string Location,
     string Avatar,
-    List<SocialLink> Socials
+    IReadOnlyList<SocialLink> Socials
 );
 
-public record SocialLink(string Platform, string Url, string Icon);
+internal record SocialLink(string Platform, Uri Url, string Icon);
 
-public record PageContent(
+internal record PageContent(
     string Title,
     string HtmlContent,
     Dictionary<string, object> Metadata
 );
 
-public class FileSystemContentService : IContentService
+internal sealed class FileSystemContentService : IContentService, IDisposable
 {
-    private readonly IConfiguration _configuration;
-    private string _assetsRoot = string.Empty;
-    private readonly IDeserializer _yamlDeserializer;
-    private readonly MarkdownPipeline _pipeline;
+    private readonly IMemoryCache _cache;
+    private readonly ILogger<FileSystemContentService> _logger;
+    private readonly IDeserializer _yamlDeserializer = new DeserializerBuilder()
+        .WithNamingConvention(CamelCaseNamingConvention.Instance)
+        .Build();
+    private readonly MarkdownPipeline _pipeline = new MarkdownPipelineBuilder()
+        .UseAdvancedExtensions()
+        .Build();
+    private readonly ConcurrentDictionary<string, CancellationTokenSource> _tokens = new(
+        StringComparer.OrdinalIgnoreCase);
+    private readonly Lock _tokenLock = new();
+    private readonly string _assetsRoot;
 
-    public FileSystemContentService(IConfiguration configuration)
+    private FileSystemWatcher? _watcher;
+    private bool _disposed;
+
+    public FileSystemContentService(
+        IConfiguration configuration,
+        IMemoryCache cache,
+        ILogger<FileSystemContentService> logger)
     {
-        _configuration = configuration;
-        _yamlDeserializer = new DeserializerBuilder()
-            .WithNamingConvention(CamelCaseNamingConvention.Instance)
-            .Build();
+        _cache = cache;
+        _logger = logger;
 
-        _pipeline = new MarkdownPipelineBuilder()
-            .UseAdvancedExtensions()
-            .Build();
-
-        Reload();
-    }
-
-    public void Reload()
-    {
-        var assetsDir = _configuration["ContentSettings:AssetsDirectory"];
-        Console.WriteLine($"[FileSystemContentService] Configured AssetsDirectory: {assetsDir}");
-        
-        if (!string.IsNullOrEmpty(assetsDir) && Directory.Exists(assetsDir))
+        var assetsDir = configuration["ContentSettings:AssetsDirectory"];
+        if (string.IsNullOrWhiteSpace(assetsDir))
         {
-            _assetsRoot = assetsDir;
+            _logger.LogCritical("ContentSettings:AssetsDirectory is not configured");
+            throw new InvalidOperationException("ContentSettings:AssetsDirectory is not configured.");
+        }
+
+        _assetsRoot = Path.GetFullPath(assetsDir);
+
+        if (!Directory.Exists(_assetsRoot))
+        {
+            _logger.LogWarning("Assets directory does not exist: {Path}. Content will not be served.", _assetsRoot);
         }
         else
         {
-            _assetsRoot = assetsDir ?? string.Empty;
-            Console.WriteLine($"[FileSystemContentService] Configured assets directory does not exist: {_assetsRoot}");
-        }
-        
-        Console.WriteLine($"[FileSystemContentService] assetsRoot: {_assetsRoot}");
-        if (Directory.Exists(_assetsRoot))
-        {
-            var categories = GetCategories();
-            Console.WriteLine($"[FileSystemContentService] categories: {string.Join(", ", categories)}");
+            _watcher = new FileSystemWatcher(_assetsRoot)
+            {
+                IncludeSubdirectories = true,
+                NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.DirectoryName
+            };
+
+            _watcher.Changed += OnWatcherEvent;
+            _watcher.Created += OnWatcherEvent;
+            _watcher.Deleted += OnWatcherEvent;
+            _watcher.Renamed += OnWatcherRenamed;
+            _watcher.EnableRaisingEvents = true;
+
+            _logger.LogInformation("Watching content directory: {Path}", _assetsRoot);
         }
     }
+
+    // --- Path validation ---
+
+    private string ResolveAndValidatePath(string path)
+    {
+        var full = Path.GetFullPath(path);
+        if (!full.StartsWith(_assetsRoot, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new ArgumentException($"Path is outside the content root: {path}");
+        }
+        return full;
+    }
+
+    // --- Per-path token management ---
+
+    private CancellationTokenSource GetOrCreateToken(string path)
+    {
+        return _tokens.GetOrAdd(path, _ => new CancellationTokenSource());
+    }
+
+    private void InvalidatePath(string path)
+    {
+        lock (_tokenLock)
+        {
+            if (_tokens.TryRemove(path, out var old))
+            {
+                try
+                {
+                    old.Cancel();
+                }
+                finally
+                {
+                    old.Dispose();
+                }
+            }
+
+            _tokens[path] = new CancellationTokenSource();
+        }
+
+        _logger.LogDebug("Invalidated cache for: {Path}", path);
+    }
+
+    // --- Watcher handlers ---
+
+    private void OnWatcherEvent(object? sender, FileSystemEventArgs e)
+    {
+        try
+        {
+            var path = e.FullPath;
+            var ext = Path.GetExtension(e.Name);
+
+            InvalidatePath(path);
+
+            if ((e.Name.IEq("index.md")
+                 && e.ChangeType is WatcherChangeTypes.Created or WatcherChangeTypes.Deleted)
+                || (ext.NE() && Path.GetDirectoryName(path).IEq(_assetsRoot)))
+            {
+                InvalidatePath(_assetsRoot);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogError(ex, "Error handling file system event for {Path}", e.FullPath);
+        }
+    }
+
+    private void OnWatcherRenamed(object? sender, RenamedEventArgs e)
+    {
+        try
+        {
+            var oldExt = Path.GetExtension(e.OldName);
+            var newExt = Path.GetExtension(e.Name);
+
+            var oldIsIndex = e.OldName.IEq("index.md");
+            var newIsIndex = e.Name.IEq("index.md");
+
+            if (oldIsIndex || newIsIndex)
+            {
+                if (oldIsIndex) InvalidatePath(e.OldFullPath);
+                if (newIsIndex) InvalidatePath(e.FullPath);
+                InvalidatePath(_assetsRoot);
+            }
+
+            if (oldExt is ".md")
+            {
+                InvalidatePath(e.OldFullPath);
+            }
+            if (newExt is ".md")
+            {
+                InvalidatePath(e.FullPath);
+            }
+
+            if (oldExt.NE()
+                && Path.GetDirectoryName(e.OldFullPath).IEq(_assetsRoot))
+            {
+                InvalidatePath(_assetsRoot);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogError(ex, "Error handling rename from {OldPath} to {NewPath}", e.OldFullPath, e.FullPath);
+        }
+    }
+
+    // --- Cache helpers ---
+
+    private static MemoryCacheEntryOptions CacheOptions(CancellationToken token)
+    {
+        var opts = new MemoryCacheEntryOptions();
+        opts.AddExpirationToken(new CancellationChangeToken(token));
+        opts.Priority = CacheItemPriority.Normal;
+        return opts;
+    }
+
+    // --- IContentService ---
 
     public SiteMetadata GetSiteMetadata()
     {
         var path = Path.Combine(_assetsRoot, "metadata.json");
-        if (!File.Exists(path)) return new SiteMetadata("Unknown", "", "", "", "", []);
+        var cts = GetOrCreateToken(path);
+        var token = cts.Token;
+
+        if (_cache.TryGetValue(path, out var cached)
+            && cached is SiteMetadata hit
+            && !token.IsCancellationRequested)
+            return hit;
 
         var json = File.ReadAllText(path);
-        return JsonSerializer.Deserialize<SiteMetadata>(json, new JsonSerializerOptions { PropertyNameCaseInsensitive = true }) 
-               ?? new SiteMetadata("Unknown", "", "", "", "", []);
+        var result = JsonSerializer.Deserialize<SiteMetadata>(json, JsonSerializerOptions.Web)
+                     ?? throw new JsonException($"Failed to deserialize {path}");
+
+        _cache.Set(path, result, CacheOptions(token));
+        return result;
     }
 
-    public List<string> GetCategories()
+    public IReadOnlyList<string> GetCategories()
     {
-        if (!Directory.Exists(_assetsRoot)) return [];
+        var cts = GetOrCreateToken(_assetsRoot);
+        var token = cts.Token;
 
-        var categories = Directory.GetDirectories(_assetsRoot)
-            .Select(dir => new { Name = Path.GetFileName(dir), Path = dir })
-            .Where(d => d.Name is not null && !d.Name.StartsWith('_'))
-            .OrderBy(d => d.Name)
+        if (_cache.TryGetValue(_assetsRoot, out var cached)
+            && cached is List<string> hit
+            && !token.IsCancellationRequested)
+            return hit;
+
+        if (!Directory.Exists(_assetsRoot))
+        {
+            _logger.LogWarning("Assets directory not found: {Path}", _assetsRoot);
+            return [];
+        }
+
+        var result = Directory.GetDirectories(_assetsRoot)
+            .Select(dir => Path.GetFileName(dir))
+            .Where(n => !(n ?? "").StartsWith('_'))
+            .OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
+            .Where(n => File.Exists(Path.Combine(_assetsRoot, n!, "index.md")))
             .ToList();
 
-        // Only include categories that have an index.md
-        return [.. categories.Where(d => File.Exists(Path.Combine(d.Path, "index.md"))).Select(d => d.Name!)];
+        _cache.Set(_assetsRoot, result, CacheOptions(token));
+        return result;
     }
 
     public PageContent GetPageContent(string? category, string slug)
     {
-        // Handle root content (empty category)
-        if (string.IsNullOrEmpty(category))
+        var targetPath = ResolveAndValidatePath(Path.Combine(_assetsRoot, category ?? "", $"{slug}.md"));
+
+        if (!File.Exists(targetPath))
         {
-            return GetRootContent();
+            _logger.LogWarning("Page not found: {Path}", targetPath);
+            throw new FileNotFoundException($"Content not found: {category}/{slug}");
         }
 
-        var fileName = slug == "index" ? "index.md" : $"{slug}.md";
-        var filePath = Path.Combine(_assetsRoot, category, fileName);
-
-        if (!File.Exists(filePath))
-        {
-            throw new FileNotFoundException($"Content not found: {filePath}");
-        }
-
-        var content = File.ReadAllText(filePath);
-        
-        string body = content;
-        var metadata = new Dictionary<string, object>();
-
-        if (content.StartsWith("---"))
-        {
-            var parts = content.Split("---", 3);
-            if (parts.Length >= 3)
-            {
-                var yaml = parts[1];
-                body = parts[2];
-                
-                try 
-                {
-                    var parsedYaml = _yamlDeserializer.Deserialize<Dictionary<string, object>>(yaml);
-                    if (parsedYaml != null)
-                    {
-                        foreach (var kvp in parsedYaml)
-                        {
-                            metadata[kvp.Key] = kvp.Value;
-                        }
-                    }
-                }
-                catch { /* Ignore YAML errors */ }
-            }
-        }
-
-        var html = Markdown.ToHtml(body, _pipeline);
-        var title = metadata.ContainsKey("title") ? metadata["title"]?.ToString() : slug;
-
-        return new PageContent(title ?? slug, html, metadata);
+        return GetOrParsePage(targetPath, slug);
     }
 
-    private PageContent GetRootContent()
+    private PageContent GetOrParsePage(string filePath, string fallbackTitle)
     {
-        var filePath = Path.Combine(_assetsRoot, "index.md");
+        var cts = GetOrCreateToken(filePath);
+        var token = cts.Token;
 
-        if (!File.Exists(filePath))
-        {
-            return new PageContent("Home", "<p>Welcome to the academic portal.</p>", new Dictionary<string, object> { ["title"] = "Home" });
-        }
+        if (_cache.TryGetValue(filePath, out var cached)
+            && cached is PageContent hit
+            && !token.IsCancellationRequested)
+            return hit;
 
+        var result = ParseMarkdown(filePath, fallbackTitle);
+        _cache.Set(filePath, result, CacheOptions(token));
+        return result;
+    }
+
+    private PageContent ParseMarkdown(string filePath, string fallbackTitle)
+    {
         var content = File.ReadAllText(filePath);
-        
         string body = content;
         var metadata = new Dictionary<string, object>();
 
-        if (content.StartsWith("---"))
+        if (content.StartsWith("---", StringComparison.Ordinal))
         {
             var parts = content.Split("---", 3);
             if (parts.Length >= 3)
             {
-                var yaml = parts[1];
-                body = parts[2];
-                
-                try 
+                try
                 {
-                    var parsedYaml = _yamlDeserializer.Deserialize<Dictionary<string, object>>(yaml);
-                    if (parsedYaml != null)
+                    var parsed = _yamlDeserializer.Deserialize<Dictionary<string, object>>(parts[1]);
+                    if (parsed != null)
                     {
-                        foreach (var kvp in parsedYaml)
+                        foreach (var kvp in parsed)
                         {
-                            metadata[kvp.Key] = kvp.Value;
+                            metadata[kvp.Key] = NormalizeYamlValue(kvp.Value);
                         }
                     }
                 }
-                catch { /* Ignore YAML errors */ }
+                catch (Exception ex) when (ex is YamlException or JsonException)
+                {
+                    _logger.LogWarning(ex, "Failed to parse YAML front matter in {Path}", filePath);
+                }
+
+                body = parts[2];
             }
         }
 
         var html = Markdown.ToHtml(body, _pipeline);
-        var title = metadata.ContainsKey("title") ? metadata["title"]?.ToString() : "Home";
-
-        return new PageContent(title ?? "Home", html, metadata);
+        return new PageContent(
+            metadata.GetValueOrDefault("title")?.ToString() ?? fallbackTitle,
+            html, metadata);
     }
+
+    private static object NormalizeYamlValue(object value)
+    {
+        return value switch
+        {
+            JsonElement je => NormalizeJsonElement(je),
+            _ => value
+        };
+    }
+
+    private static object NormalizeJsonElement(JsonElement je)
+    {
+        return je.ValueKind switch
+        {
+            JsonValueKind.String => je.GetString() ?? "",
+            JsonValueKind.Number => je.TryGetInt64(out var l) ? l : je.GetDouble(),
+            JsonValueKind.True => true,
+            JsonValueKind.False => false,
+            JsonValueKind.Null => "",
+            JsonValueKind.Array => je.EnumerateArray().Select(NormalizeJsonElement).ToList(),
+            JsonValueKind.Object => je.EnumerateObject().ToDictionary(p => p.Name, p => NormalizeJsonElement(p.Value)),
+            _ => je.ToString()
+        };
+    }
+
+    // --- Disposal ---
+
+    public void Dispose()
+    {
+        Dispose(disposing: true);
+        GC.SuppressFinalize(this);
+    }
+
+    private void Dispose(bool disposing)
+    {
+        if (_disposed) return;
+
+        if (disposing)
+        {
+            _watcher?.Dispose();
+            _watcher = null;
+
+            lock (_tokenLock)
+            {
+                foreach (var cts in _tokens.Values)
+                {
+                    try
+                    {
+                        cts.Cancel();
+                        cts.Dispose();
+                    }
+                    catch (ObjectDisposedException)
+                    {
+                    }
+                }
+                _tokens.Clear();
+            }
+
+            _logger.LogInformation("FileSystemContentService disposed");
+        }
+
+        _disposed = true;
+    }
+}
+
+internal static class StringHelper
+{
+    public static bool IEq(this string? value, string? other)
+        => string.Equals(value, other, StringComparison.OrdinalIgnoreCase);
+
+    public static bool NE(this string? value)
+        => string.IsNullOrEmpty(value);
 }

@@ -59,4 +59,3 @@ nunit-*.xml
 refs/
 opencode*
 .opencode
-appsettings.Production.json

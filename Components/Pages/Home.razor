@@ -26,6 +26,9 @@
     }
 </div>
 
+<script>MathJax = { tex: { inlineMath: { '[+]': [['$', '$']] } } };</script>
+<script defer src="https://cdn.jsdelivr.net/npm/mathjax@4/tex-mml-chtml.js"></script>
+
 @code {
     private PageContent? _content;
     private string _title
@@ -97,72 +100,83 @@
 
 <style>
     .content-container {
-        max-width: 800px;
-        margin: 0 auto;
-        padding: 2rem;
+    max-width: 800px;
+    margin: 0 auto;
+    padding: 2rem;
     }
 
     .meta-info {
-        display: flex;
-        align-items: center;
-        gap: 0.5rem;
-        color: var(--neutral-foreground-hint);
-        font-size: 0.9rem;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    color: var(--neutral-foreground-hint);
+    font-size: 0.9rem;
     }
+
     .markdown-body {
-        line-height: 1.8;
-        font-size: 1.05rem;
-        color: var(--neutral-foreground-rest);
+    line-height: 1.8;
+    font-size: 1.05rem;
+    color: var(--neutral-foreground-rest);
     }
+
     .markdown-body h1 {
-        font-size: 1.75rem;
-        margin-top: 2rem;
-        margin-bottom: 1rem;
-        color: var(--neutral-foreground-rest);
+    font-size: 1.75rem;
+    margin-top: 2rem;
+    margin-bottom: 1rem;
+    color: var(--neutral-foreground-rest);
     }
+
     .markdown-body h2 {
-        font-size: 1.5rem;
-        margin-top: 1.5rem;
-        margin-bottom: 0.75rem;
-        color: var(--neutral-foreground-rest);
+    font-size: 1.5rem;
+    margin-top: 1.5rem;
+    margin-bottom: 0.75rem;
+    color: var(--neutral-foreground-rest);
     }
+
     .markdown-body h3 {
-        font-size: 1.25rem;
-        margin-top: 1.25rem;
-        margin-bottom: 0.5rem;
-        color: var(--neutral-foreground-rest);
+    font-size: 1.25rem;
+    margin-top: 1.25rem;
+    margin-bottom: 0.5rem;
+    color: var(--neutral-foreground-rest);
     }
+
     .markdown-body img {
-        max-width: 100%;
-        height: auto;
-        border-radius: 8px;
-        box-shadow: var(--shadow-depth-2);
-        margin: 1.5rem 0;
+    max-width: 100%;
+    height: auto;
+    border-radius: 8px;
+    box-shadow: var(--shadow-depth-2);
+    margin: 1.5rem 0;
     }
+
     .markdown-body p {
-        margin-bottom: 1.5rem;
+    margin-bottom: 1.5rem;
     }
+
     .markdown-body a {
-        color: var(--accent-fill-rest);
-        text-decoration: none;
+    color: var(--accent-fill-rest);
+    text-decoration: none;
     }
+
     .markdown-body a:hover {
-        text-decoration: underline;
+    text-decoration: underline;
     }
+
     .markdown-body ul {
-        list-style-type: disc;
-        padding-left: 1.5rem;
-        margin: 1rem 0;
+    list-style-type: disc;
+    padding-left: 1.5rem;
+    margin: 1rem 0;
     }
+
     .markdown-body li {
-        margin-bottom: 0.5rem;
+    margin-bottom: 0.5rem;
     }
+
     .loading-container {
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        height: 50vh;
-        gap: 1rem;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    height: 50vh;
+    gap: 1rem;
     }
 </style>
